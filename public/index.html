@@ -9276,7 +9276,7 @@ function chatAsk(message, specifiedIntent = null) {
     if (figure) chatPush(thread, 'assistant', `<p><strong>${esc(figure.label)}</strong></p>`, { figure });
     else chatPush(thread, 'assistant', '<p>Câu này chưa có hình dựng sẵn trên Oxy. Bạn có thể mở mục <button class="repair-button" type="button" onclick="switchTab(\'geometry\')">Hình học</button> để tự dựng hình.</p>');
   } else {
-    if (typeof zroomUi !== 'undefined' && zroomUi.serverOnline) {
+    if (location.protocol !== 'file:') {
       askLiveAiFromChat(thread, text, subject);
       return;
     }
