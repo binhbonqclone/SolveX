@@ -14,7 +14,7 @@ const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
 
-async function askLiveAi(message, contextText, history = []) {
+async function askLiveAi(message, contextText, history = [], imageBase64 = '') {
   const sysPrompt = 'Bạn là SolveX AI — gia sư Toán 10 HK1 (Mệnh đề, Tập hợp, Bất phương trình, Hệ thức lượng, Vectơ, Thống kê). Trả lời ngắn gọn, dễ hiểu, từng bước rõ ràng bằng tiếng Việt.';
   const userContent = contextText
     ? `[Bài tập đang xem: ${String(contextText).slice(0, 700)}]\n\nCâu hỏi của học sinh: ${message}`
@@ -25,7 +25,12 @@ async function askLiveAi(message, contextText, history = []) {
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: String(m.text || '').slice(0, 1000) }]
     }));
-    contents.push({ role: 'user', parts: [{ text: userContent }] });
+    const userParts = [{ text: userContent || 'Hãy đọc đề toán trong ảnh này và giải chi tiết từng bước.' }];
+    if (imageBase64 && typeof imageBase64 === 'string') {
+      const m = imageBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (m) userParts.push({ inlineData: { mimeType: m[1], data: m[2] } });
+    }
+    contents.push({ role: 'user', parts: userParts });
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -297,7 +302,7 @@ function readBody(req) {
     let raw = '';
     req.on('data', chunk => {
       raw += chunk;
-      if (raw.length > 2e6) {
+      if (raw.length > 6e6) {
         req.destroy();
         reject(new Error('Payload too large'));
       }
@@ -369,9 +374,9 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/ai/chat' && req.method === 'POST') {
       const body = await readBody(req);
       const message = String(body.message || '').trim().slice(0, 1500);
-      if (!message) return sendJson(res, 400, { error: 'Vui lòng nhập câu hỏi.' });
+      if (!message && !body.imageBase64) return sendJson(res, 400, { error: 'Vui lòng nhập câu hỏi hoặc tải ảnh đề bài.' });
       try {
-        const result = await askLiveAi(message, body.context || '', body.history || []);
+        const result = await askLiveAi(message, body.context || '', body.history || [], body.imageBase64 || '');
         return sendJson(res, 200, result);
       } catch (e) {
         return sendJson(res, 502, { error: e.message || 'Lỗi kết nối AI.' });

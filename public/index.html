@@ -990,7 +990,14 @@
       .solvex-tools-menu { left: auto; right: 0; }
     }
 
-  </style>
+  
+@media print {
+  header.solvex-topbar, #solvexFabBtn, #solvexFabPanel, #toastBox, .no-print, button { display: none !important; }
+  body { background: #fff !important; color: #000 !important; }
+  main { padding: 0 !important; max-width: 100% !important; }
+}
+
+</style>
 
 <style id="solvex-fab-styles">
   .solvex-fab-btn {
@@ -1484,8 +1491,14 @@
       <div id="fabChatThread" class="solvex-fab-chat-thread"></div>
       <div class="solvex-fab-chat-controls">
         <div id="fabChatSuggestions" class="solvex-fab-suggestions"></div>
+        <div id="fabImgPreview" class="hidden px-2 pb-1 flex items-center justify-between text-[11px] text-blue-600">
+          <span>📷 Đã đính kèm ảnh đề bài</span>
+          <button type="button" onclick="clearChatImage()" class="text-rose-500 font-bold">✕ Bỏ</button>
+        </div>
         <form class="solvex-fab-form" onsubmit="fabChatSubmit(event)">
-          <input id="fabChatInput" type="text" maxlength="500" autocomplete="off" placeholder="Hỏi bài hoặc nhập PT..." required />
+          <input id="chatImageInput" type="file" accept="image/*" class="hidden" onchange="handleChatImageUpload(this)" />
+          <button type="button" onclick="document.getElementById('chatImageInput').click()" title="Tải ảnh đề Toán để AI giải" style="padding:0 9px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:transparent;cursor:pointer">📷</button>
+          <input id="fabChatInput" type="text" maxlength="500" autocomplete="off" placeholder="Hỏi bài, dán ảnh hoặc nhập PT..." />
           <button type="submit">Gửi</button>
         </form>
       </div>
@@ -9191,6 +9204,11 @@ function chatGradePractice(event) {
 
 
 async function askLiveAiFromChat(thread, text, subject) {
+  const imgData = pendingChatImageBase64 || '';
+  if (imgData) {
+    thread.messages[thread.messages.length - 1].content += `<br><img src="${imgData}" alt="Ảnh đề" style="max-width:160px;border-radius:8px;margin-top:6px">`;
+    clearChatImage();
+  }
   const placeholder = { from: 'assistant', content: '<p style="opacity:0.7"><em>SolveX AI đang suy nghĩ...</em></p>' };
   thread.messages.push(placeholder);
   chatRenderThread();
@@ -9206,7 +9224,7 @@ async function askLiveAiFromChat(thread, text, subject) {
     const res = await fetch('/api/ai/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, context: ctxText, history })
+      body: JSON.stringify({ message: text, context: ctxText, history, imageBase64: imgData })
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.reply) {
@@ -9869,13 +9887,44 @@ function syncFabChat() {
   }
 }
 
+let pendingChatImageBase64 = '';
+function handleChatImageUpload(inp) {
+  const file = inp?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingChatImageBase64 = String(reader.result || '');
+    document.getElementById('fabImgPreview')?.classList.remove('hidden');
+  };
+  reader.readAsDataURL(file);
+}
+function clearChatImage() {
+  pendingChatImageBase64 = '';
+  const inp = document.getElementById('chatImageInput');
+  if (inp) inp.value = '';
+  document.getElementById('fabImgPreview')?.classList.add('hidden');
+}
+window.addEventListener('paste', e => {
+  if (!window.solvexFabState?.open || window.solvexFabState?.tab !== 'chat') return;
+  const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+  if (!item) return;
+  const file = item.getAsFile();
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingChatImageBase64 = String(reader.result || '');
+    document.getElementById('fabImgPreview')?.classList.remove('hidden');
+  };
+  reader.readAsDataURL(file);
+});
+
 function fabChatSubmit(e) {
   e.preventDefault();
   const input = document.getElementById('fabChatInput');
-  if (!input || !input.value.trim()) return;
-  if (typeof chatAsk === 'function') chatAsk(input.value);
-  input.value = '';
-  input.focus();
+  const txt = input ? input.value.trim() : '';
+  if (!txt && !pendingChatImageBase64) return;
+  if (typeof chatAsk === 'function') chatAsk(txt || 'Giải bài toán trong ảnh này từng bước.');
+  if (input) { input.value = ''; input.focus(); }
   setTimeout(syncFabChat, 30);
 }
 
@@ -9926,6 +9975,38 @@ window.renderFabCasio = function() {
 
 
 <script id="solvex-zroom-script">
+
+function renderZroomLeaderboard(room) {
+  const list = Object.values(room?.students || {}).map(s => {
+    const acc = s.attempted ? Math.round((s.correct / s.attempted) * 100) : 0;
+    const score = Number.isFinite(Number(s.lastExamScore)) ? Number(s.lastExamScore) : -1;
+    return { ...s, acc, sortScore: score >= 0 ? score * 100 + acc : acc };
+  }).sort((a, b) => b.sortScore - a.sortScore || b.attempted - a.attempted);
+  if (!list.length) return '';
+  return `
+    <div class="rounded-xl border p-3.5 mt-4" style="border-color:var(--sx-line);background:var(--sx-surface)">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-extrabold">🏆 Bảng xếp hạng lớp (${list.length})</span>
+        <span class="text-[11px]" style="color:var(--sx-muted)">Xếp theo điểm đề & tỷ lệ đúng</span>
+      </div>
+      <div class="space-y-1.5">
+        ${list.slice(0, 8).map((s, idx) => `
+          <div class="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg border" style="background:var(--sx-panel);border-color:var(--sx-line)">
+            <div class="flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${idx===0?'bg-amber-400 text-slate-900':idx===1?'bg-slate-300 text-slate-900':idx===2?'bg-amber-700 text-white':'bg-slate-500/20'}">${idx+1}</span>
+              <span class="font-bold">${esc(s.name)}</span>
+              <span style="color:var(--sx-muted)">(${esc(s.className)})</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <span style="color:var(--sx-muted)">${s.attempted} câu · ${s.acc}%</span>
+              <strong class="text-blue-600">${s.lastExamScore !== null && s.lastExamScore !== undefined ? s.lastExamScore + '/10' : '—'}</strong>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>`;
+}
+
 // =========================================================================
 // SOLVEX FULLSTACK AUTH (HS / GV), USER MANAGEMENT & ACTIVITY LOGS
 // =========================================================================
@@ -10877,6 +10958,7 @@ function renderRoomView() {
                       }).join('')}
                     </div>
                   ` : `<p class="text-xs" style="color:var(--sx-muted)">Chưa có học sinh tham gia.</p>`}
+                  ${renderZroomLeaderboard(activeRoom)}
                 </div>
               ` : ''}
             </div>
@@ -11020,7 +11102,10 @@ function renderRoomView() {
               <div class="text-sm font-bold">Làm bài tập được giao</div>
               <div class="text-xs mt-1" style="color:var(--sx-muted)">Mức độ: ${esc(joinedRoom.targetDiff || 'Vận dụng')}</div>
             </button>
-            <button type="button" onclick="switchTab('exams')" class="p-4 rounded-xl border text-left hover:border-blue-500 transition" style="border-color:var(--sx-line)">
+          </div>
+          ${renderZroomLeaderboard(joinedRoom)}
+          <div class="hidden"></div>
+          <div class="hidden" style="display:none"> class="p-4 rounded-xl border text-left hover:border-blue-500 transition" style="border-color:var(--sx-line)">
               <div class="text-sm font-bold">Làm đề kiểm tra</div>
               <div class="text-xs mt-1" style="color:var(--sx-muted)">Gửi điểm trực tiếp cho GV</div>
             </button>
@@ -11046,6 +11131,91 @@ function renderRoomView() {
       `}
     </div>`;
 }
+
+
+(function enhanceCompetitionFeatures() {
+  const origReport = window.renderReportView;
+  if (typeof origReport === 'function') {
+    window.renderReportView = function() {
+      origReport.apply(this, arguments);
+      const box = document.getElementById('report-content');
+      if (!box) return;
+      const levels = ['Nhận biết', 'Thông hiểu', 'Vận dụng', 'Vận dụng cao'];
+      const lvlHtml = levels.map(lv => {
+        const qs = (ALL_QUESTIONS || []).filter(q => q.difficulty === lv);
+        const done = qs.filter(q => typeof appState.questionResults[q.id] === 'boolean');
+        const ok = done.filter(q => appState.questionResults[q.id] === true);
+        const pct = done.length ? Math.round((ok.length / done.length) * 100) : 0;
+        return `<div class="p-3 rounded-xl border" style="background:var(--sx-panel);border-color:var(--sx-line)">
+          <div class="text-xs font-bold">${lv}</div>
+          <div class="text-lg font-extrabold mt-1">${ok.length}/${done.length} <span class="text-xs font-normal" style="color:var(--sx-muted)">(${pct}%)</span></div>
+          <div class="h-1.5 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-700 mt-1.5"><div class="h-full bg-blue-600" style="width:${pct}%"></div></div>
+        </div>`;
+      }).join('');
+
+      const diag = document.createElement('div');
+      diag.className = 'mt-6 rounded-2xl border p-5 space-y-4';
+      diag.style.cssText = 'background:var(--sx-panel);border-color:var(--sx-line)';
+      diag.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-extrabold m-0">Chẩn đoán năng lực 4 mức độ & Lộ trình AI</h2>
+            <p class="text-xs m-0 mt-1" style="color:var(--sx-muted)">Phân tích tự động theo 1.672 câu hỏi chuẩn cấu trúc đề thi</p>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" onclick="generateAi7DayPlan()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">✨ AI Lập lộ trình 7 ngày</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">${lvlHtml}</div>
+        <div id="aiStudyPlanBox" class="hidden p-4 rounded-xl border text-xs leading-relaxed" style="background:var(--sx-surface);border-color:var(--sx-line)"></div>
+      `;
+      box.appendChild(diag);
+    };
+  }
+
+  window.generateAi7DayPlan = async function() {
+    const out = document.getElementById('aiStudyPlanBox');
+    if (!out) return;
+    out.classList.remove('hidden');
+    out.innerHTML = '<em>SolveX AI đang phân tích điểm yếu và lập lộ trình 7 ngày cho bạn...</em>';
+    const summary = (CHAPTERS || []).map(ch => {
+      const qs = (ALL_QUESTIONS || []).filter(q => q.chapterId === ch.id);
+      const done = qs.filter(q => typeof appState.questionResults[q.id] === 'boolean').length;
+      const ok = qs.filter(q => appState.questionResults[q.id] === true).length;
+      return `${ch.title}: đúng ${ok}/${done} (tổng ${qs.length} câu)`;
+    }).join('; ');
+
+    if (location.protocol !== 'file:') {
+      try {
+        const res = await fetch('/api/ai/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: `Dựa vào kết quả hiện tại của học sinh (${summary}), hãy lập lộ trình ôn thi Toán 10 HK1 trong 7 ngày cực kỳ ngắn gọn theo từng ngày (Ngày 1 -> Ngày 7) để đạt điểm 9+.` })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.reply) {
+          out.innerHTML = esc(data.reply).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+          return;
+        }
+      } catch (_) {}
+    }
+    out.innerHTML = '<strong>Lộ trình 7 ngày gợi ý:</strong><br>• Ngày 1-2: Ôn lại các câu làm sai ở mục Câu làm sai.<br>• Ngày 3-4: Luyện mức Thông hiểu & Vận dụng Chương 3, 4.<br>• Ngày 5-6: Thử sức Vận dụng cao (cực trị vectơ, hệ thức lượng).<br>• Ngày 7: Làm 2 đề kiểm tra 45 phút bấm giờ.';
+  };
+
+  const origExams = window.renderExamsView;
+  if (typeof origExams === 'function') {
+    window.renderExamsView = function() {
+      origExams.apply(this, arguments);
+      const box = document.getElementById('examsContainer');
+      if (box && !box.querySelector('#printExamBtn')) {
+        const bar = document.createElement('div');
+        bar.className = 'flex justify-end mb-3 no-print';
+        bar.innerHTML = `<button id="printExamBtn" type="button" onclick="window.print()" class="px-3.5 py-1.5 rounded-xl border text-xs font-bold hover:border-blue-500" style="background:var(--sx-panel);border-color:var(--sx-line)">🖨️ In / Xuất PDF đề thi</button>`;
+        box.prepend(bar);
+      }
+    };
+  }
+})();
 
 </script>
 
