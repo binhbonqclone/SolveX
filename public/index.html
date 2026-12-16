@@ -9189,6 +9189,41 @@ function chatGradePractice(event) {
   if (q) chatGradeAnswer(repairReadAnswer(q, new FormData(event.currentTarget)));
 }
 
+
+async function askLiveAiFromChat(thread, text, subject) {
+  const placeholder = { from: 'assistant', content: '<p style="opacity:0.7"><em>SolveX AI đang suy nghĩ...</em></p>' };
+  thread.messages.push(placeholder);
+  chatRenderThread();
+  if (typeof syncFabChat === 'function') syncFabChat();
+
+  const ctxText = subject && subject.text ? String(subject.text).replace(/<[^>]+>/g, ' ').trim() : '';
+  const history = thread.messages.slice(-7, -1).map(m => ({
+    role: m.from === 'user' ? 'user' : 'assistant',
+    text: String(m.content || '').replace(/<[^>]+>/g, ' ').trim()
+  }));
+
+  try {
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text, context: ctxText, history })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.reply) {
+      const formatted = esc(data.reply).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br>');
+      placeholder.content = `<p>${formatted}</p>`;
+    } else if (data.fallback) {
+      placeholder.content = '<p>Chưa cấu hình <code>GEMINI_API_KEY</code> trên server. Bạn có thể thêm key vào Render để bật Live AI, hoặc hỏi “gợi ý từng bước”, “xem lời giải”, “xem hình”.</p>';
+    } else {
+      placeholder.content = `<p>${esc(data.error || 'Không thể kết nối AI lúc này.')}</p>`;
+    }
+  } catch (err) {
+    placeholder.content = '<p>Lỗi kết nối Live AI. Vui lòng thử lại.</p>';
+  }
+  chatRenderThread();
+  if (typeof syncFabChat === 'function') syncFabChat();
+}
+
 function chatAsk(message, specifiedIntent = null) {
   const text = String(message).trim().slice(0, 500);
   if (!text || examRun.active) return;
@@ -9241,6 +9276,10 @@ function chatAsk(message, specifiedIntent = null) {
     if (figure) chatPush(thread, 'assistant', `<p><strong>${esc(figure.label)}</strong></p>`, { figure });
     else chatPush(thread, 'assistant', '<p>Câu này chưa có hình dựng sẵn trên Oxy. Bạn có thể mở mục <button class="repair-button" type="button" onclick="switchTab(\'geometry\')">Hình học</button> để tự dựng hình.</p>');
   } else {
+    if (typeof zroomUi !== 'undefined' && zroomUi.serverOnline) {
+      askLiveAiFromChat(thread, text, subject);
+      return;
+    }
     chatPush(thread, 'assistant', '<p>Mình hỗ trợ các câu trong ngân hàng SolveX. Bạn có thể hỏi “vì sao sai”, “gợi ý từng bước”, “xem lời giải”, “xem hình” hoặc “cho mình câu tương tự”.</p>');
   }
   chatRenderThread();

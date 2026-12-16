@@ -10,6 +10,64 @@ const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'solvex_db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
+
+async function askLiveAi(message, contextText, history = []) {
+  const sysPrompt = 'Bạn là SolveX AI — gia sư Toán 10 HK1 (Mệnh đề, Tập hợp, Bất phương trình, Hệ thức lượng, Vectơ, Thống kê). Trả lời ngắn gọn, dễ hiểu, từng bước rõ ràng bằng tiếng Việt.';
+  const userContent = contextText
+    ? `[Bài tập đang xem: ${String(contextText).slice(0, 700)}]\n\nCâu hỏi của học sinh: ${message}`
+    : message;
+
+  if (GEMINI_API_KEY) {
+    const contents = (Array.isArray(history) ? history.slice(-6) : []).map(m => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: String(m.text || '').slice(0, 1000) }]
+    }));
+    contents.push({ role: 'user', parts: [{ text: userContent }] });
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        contents,
+        generationConfig: { temperature: 0.4, maxOutputTokens: 1024 }
+      })
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data?.error?.message || `Gemini HTTP ${r.status}`);
+    const reply = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+    if (!reply) throw new Error('Gemini không trả về nội dung.');
+    return { reply, provider: 'gemini' };
+  }
+
+  const openaiUrl = GROQ_API_KEY
+    ? 'https://api.groq.com/openai/v1/chat/completions'
+    : (OPENAI_API_KEY ? 'https://api.openai.com/v1/chat/completions' : '');
+  const bearer = GROQ_API_KEY || OPENAI_API_KEY;
+  const model = GROQ_API_KEY ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini';
+
+  if (openaiUrl && bearer) {
+    const msgs = [{ role: 'system', content: sysPrompt }];
+    (Array.isArray(history) ? history.slice(-6) : []).forEach(m => {
+      msgs.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text || '').slice(0, 1000) });
+    });
+    msgs.push({ role: 'user', content: userContent });
+    const r = await fetch(openaiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${bearer}` },
+      body: JSON.stringify({ model, messages: msgs, temperature: 0.4, max_tokens: 1024 })
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data?.error?.message || `AI HTTP ${r.status}`);
+    const reply = data?.choices?.[0]?.message?.content || '';
+    if (!reply) throw new Error('AI không trả về nội dung.');
+    return { reply, provider: GROQ_API_KEY ? 'groq' : 'openai' };
+  }
+
+  return { reply: '', fallback: true };
+}
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -301,9 +359,23 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         mode: SUPABASE_URL ? 'supabase+local' : 'fullstack',
+        aiReady: Boolean(GEMINI_API_KEY || GROQ_API_KEY || OPENAI_API_KEY),
         users: Object.keys(db.users).length,
         rooms: Object.keys(db.rooms).length
       });
+    }
+
+    // POST /api/ai/chat (Live AI Tutor)
+    if (pathname === '/api/ai/chat' && req.method === 'POST') {
+      const body = await readBody(req);
+      const message = String(body.message || '').trim().slice(0, 1500);
+      if (!message) return sendJson(res, 400, { error: 'Vui lòng nhập câu hỏi.' });
+      try {
+        const result = await askLiveAi(message, body.context || '', body.history || []);
+        return sendJson(res, 200, result);
+      } catch (e) {
+        return sendJson(res, 502, { error: e.message || 'Lỗi kết nối AI.' });
+      }
     }
 
     // POST /api/auth/register
