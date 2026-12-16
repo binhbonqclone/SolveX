@@ -1200,7 +1200,7 @@
       Công cụ <span aria-hidden="true" style="font-size:0.7em;opacity:0.8">▾</span>
 </button>
 <div class="solvex-tools-menu hidden" id="toolsDropdownMenu" role="menu">
-<button onclick="openExternalCasio()" role="menuitem" type="button"><span>Máy tính Casio ↗</span></button>
+<button onclick="switchTab('casio')" role="menuitem" type="button"><span>Máy tính Casio (580/880)</span></button>
 <button onclick="switchTab('geometry')" role="menuitem" type="button"><span>Hình học &amp; Tọa độ</span></button>
 <button onclick="openStudyChat()" role="menuitem" type="button"><span>Chatbot Toán 10</span></button>
 <button onclick="switchTab('progress')" role="menuitem" type="button"><span>Báo cáo Tiến độ</span></button>
@@ -1465,7 +1465,7 @@
   <div class="solvex-fab-head">
     <div class="solvex-fab-tabs" role="tablist">
       <button id="fabTabChat" class="solvex-fab-tab active" type="button" role="tab" onclick="switchFabTab('chat')">💬 Chatbot</button>
-      <button id="fabTabCasio" class="solvex-fab-tab" type="button" onclick="openExternalCasio()">🧮 Casio ↗</button>
+      <button id="fabTabCasio" class="solvex-fab-tab" type="button" role="tab" onclick="switchFabTab('casio')">🧮 Casio</button>
     </div>
     <div class="flex items-center gap-1">
       <button type="button" onclick="expandFabToFullPage()" title="Mở toàn trang" class="w-7 h-7 rounded-lg hover:bg-white/20 flex items-center justify-center text-xs font-bold">↗</button>
@@ -5248,7 +5248,7 @@ function toggleDarkMode() {
 }
 
 function switchTab(tab) {
-  if (tab === 'casio') { openExternalCasio(); return; }
+  
   if (examRun.active && tab !== 'exams') {
     toast('Bạn đang làm bài thi bấm giờ. Hãy nộp bài hoặc thoát đề trước khi chuyển mục.');
     return;
@@ -9786,13 +9786,39 @@ function toggleSolvexFab(force) {
 }
 
 
+
+function casioIframeBlock(heightPx, compact) {
+  return `
+    <div class="rounded-2xl border overflow-hidden" style="border-color:var(--sx-line);background:var(--sx-panel)">
+      <div class="flex items-center justify-between px-3 py-2 border-b text-xs" style="border-color:var(--sx-line)">
+        <span class="font-bold">Máy tính Casio</span>
+        <a href="https://casio-web.pages.dev" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg border font-semibold hover:border-blue-500" style="border-color:var(--sx-line);text-decoration:none;color:inherit">Mở tab riêng ↗</a>
+      </div>
+      <iframe src="https://casio-web.pages.dev" title="Máy tính Casio" loading="lazy" allow="clipboard-read; clipboard-write"
+        style="width:100%;height:${heightPx}px;border:0;display:block;background:#0f172a"></iframe>
+    </div>`;
+}
+function renderCasioPage() {
+  const box = document.getElementById('casioPageContainer');
+  if (!box) return;
+  box.innerHTML = `<div class="max-w-4xl mx-auto">${casioIframeBlock(680, false)}</div>`;
+}
+function renderFabCasio() {
+  const body = document.getElementById('fabBodyCasio');
+  if (!body) return;
+  if (!body.dataset.iframeLoaded) {
+    body.innerHTML = casioIframeBlock(460, true);
+    body.dataset.iframeLoaded = '1';
+  }
+}
+
 function openExternalCasio() {
   if (typeof closeToolsMenu === 'function') closeToolsMenu();
   window.open('https://casio-web.pages.dev', '_blank', 'noopener,noreferrer');
 }
 
 function switchFabTab(tab) {
-  if (tab === 'casio') { openExternalCasio(); return; }
+  
   window.solvexFabState.tab = tab === 'casio' ? 'casio' : 'chat';
   const isChat = window.solvexFabState.tab === 'chat';
   document.getElementById('fabTabChat')?.classList.toggle('active', isChat);
@@ -9881,6 +9907,21 @@ function fabChatSubmit(e) {
     };
   }
 })();
+
+window.renderCasioPageView = function() {
+  const box = document.getElementById('casioPageContainer');
+  if (!box) return;
+  box.innerHTML = `<div class="max-w-4xl mx-auto">${casioIframeBlock(680, false)}</div>`;
+};
+window.renderFabCasio = function() {
+  const body = document.getElementById('fabBodyCasio');
+  if (!body) return;
+  if (!body.dataset.iframeLoaded) {
+    body.innerHTML = casioIframeBlock(460, true);
+    body.dataset.iframeLoaded = '1';
+  }
+};
+
 </script>
 
 
